@@ -1,38 +1,36 @@
-# ADD IN ASSEMBLY PIPELINE GRAPH HERE
-# GIVE BLURB ABOUT WHAT WE DID
+# *Centrostephanus rodgersii* reference genome assembly
 
-## Centrostephanus rodgersii Genome Assembly Workflow
+This repository supporting the manuscript:
 
-### Trimming and Filtering
-```bash
-ONT
-# Final decision is to split the passed reads data into >50kb, 20-50kb, 10-20kb, 5-10kb, 1-5kb and <1kb sizes 
-# First, need to combine passed and failed reads into one  
-cat Combined_pass.pc.fastq.gz Combined_fail.pc.fastq.gz > Combined_pass_and_fail.pc.fastq.gz
+**Pseudochromosome-level diploid reference genome assembly of habitat modifier, *Centrostephanus rodgersii*, the long-spined sea urchin.**
 
-# Combined dataset will be fed to chopper to create tranches of data according to size (NB at this stage no Q filtering applied)
-gunzip -c Combined_pass_and_fail.pc.fastq.gz | chopper --minlength 1000 --maxlength 20000 | gzip > All_1kb_to_20kb.fastq.gz
-gunzip -c Combined_pass_and_fail.pc.fastq.gz | chopper --minlength  --maxlength 49999 | gzip > All_20kb_to_50kb.fastq.gz
-gunzip -c Combined_pass_and_fail.pc.fastq.gz | chopper --minlength 50000 | gzip > All_50kbplus.fastq.gz
+Commands used in the generation, annotation and evaluation of the reference genome assembly are provided to support transparency and reproducibility.
 
-# Create datasets for assembly 
-# The first test of this will use a Q15 and >5kb subset, second will be Q7 >20kb
-# examples
-gunzip -c All_50kbplus.fastq.gz | chopper --quality 10 | gzip > Q10_50kbplus.fastq.gz
-gunzip -c All_20kb_to_50kb.fastq.gz | chopper --quality 10 | gzip > Q10_20kb_50Kb.fastq.gz
-gunzip -c All_1kb_to_20kb.fastq.gz | chopper --quality 20 | gzip > Q20_1kb_20kb.fastq.gz
-# tested with seqkit stats, fastqc
+## 1. Sequence data processing
 
-Illumina
-# Illumina data was trimmed
+### 1.1 Oxford Nanopore Technologies data processing and filtering
+
+basecalling
+extraction of reads from bam using dx tags
+chopper
+
+### 1.2 Illumina WGS data processing and filtering
+
+``` bash 
 trim_galore --trim-n  --cores 4 --2colour 20 --paired --fastqc R1_001.fastq.gz R2_001.fastq.gz
-# Filtered with 
+# Filtered with
+
 fastp -i R1_001.fastq.gz  -I R2_001.fastq.gz -o illumina_trimmed_R1.fastq.gz -O illumina_trimmed_R2.fastq.gz
 
-Hi-C
+```
+
+### 1.3 Hi-C Illumina data processing and filtering
 
 
-RNA-Seq
+
+### 1.4 RNA-Seq data processing and filtering
+
+```
 # load TrimGalore FastQC
 # repeat for all three tissue types (spine, gonad, mouth)
 read1=L1_1.fq.gz
@@ -41,9 +39,12 @@ read2=L1_2.fq.gz
 trim_galore --trim-n  --cores 4 --2colour 20 --paired --fastqc $read1 $read2
 ```
 
-#### HiFi-ASM with RAFT
+## 2. Genome assembly 
+
+
+### 2.1 Assembly backbone: HiFi-ASM with RAFT extension
 ```bash
-#First run of hifiasm with 4 threads to obtain error corrected reads and coverage estimate
+#First run of hifiasm with to obtain error corrected reads and coverage estimate
 hifiasm -o errorcorrect -t 32 --write-ec HQ_assembly_input.fastq.gz 2> errorcorrect.log
 COVERAGE=$(grep "homozygous" errorcorrect.log | tail -1 | awk '{print $6}')
 
@@ -61,30 +62,7 @@ raft -e ${COVERAGE} -o fragmented errorcorrect.ec.fa overlaps.paf
 hifiasm -o manual --dual-scaf --ul fastq.gz  --h1 R1.fq.gz --h2 R2.fq.gz   -t 32 -r1 fragmented.reads.fasta 2> finalasm.log
 ```
 
-#### Mitochondrial genome
-```bash
-# make blast database
-makeblastdb -in genome.fa -dbtype nucl -parse_seqids
-# use genbank Strongylocentrotus purpuratus mtgenome as query  
-blastn -query sc_mito.fa -db genome.fa -out mito_search -outfmt 6
-
-# use samtools to see single hit contig properties
-samtools faidx genome.fa
-grep "contig_name" genome.fa.fai
- 
-# pull this contig out of the genome fasta (file.list contains the tg identifier) 
-nano file.list
-seqtk subseq genome.fa file.list > mt_contig.fa
-
-# can now use to include one single version in haplotype genome assemblies
-# start by combining haplotypes
-cat hap1.fa hap2.fa > haps.fa
-
-# make new list of contigs removing contig 6 and 4 that are the mito genome
-seqtk subseq haps.fa haps_wo_mito.txt > haps_nomg.fa
-
-# then cat no mg with the mito genome nomg/wo_mg = no mito genome, wmg = with mito genome
-cat haps_nomg.fa mito_gnome.fa > haps_wmg.fa
+### 2.2 Duplicate purging
 ```
 
 #### Haplotypes purge_dups
@@ -135,7 +113,7 @@ purge_dups -2 -T cutoffs -c TX.base.cov hap2.split.self.paf.gz > dups.bed 2> pur
 get_seqs dups.bed -e hap2.fa
 ```
 
-#### NextPolish2 
+### 2.3 Assembly polishing
 ```bash
 # combine haplotypes
 cat hap1_wmg hap1_wmg > haps_purged_wmg.fa
@@ -180,7 +158,7 @@ compleasm.py run -a hap1_purged_wmg.np2.fa -o out_directory -l metazoa -t 8
 # looks good, continue to HiC
 ```
 
-#### Hi-C using YAHS pipeline
+### 2.4 Hi-C scaffolding with YAHS
 ``` bash
 # running first steps for YAHS
 # cat haplotypes together haps_purged_wmg.np2.fa
@@ -264,17 +242,36 @@ samtools sort -@ 32 -T ali.tmp haps_JBAT_ONTmap.sam > haps_JBAT_ONTmap.bam
 #in qualimap script needed to change MaxPermSize=1024m to MaxMetaspaceSize re:suggestion online to get newer java to run
 ./qualimap bamqc -bam haps_JBAT_ONTmap.bam -outdir results --java-mem-size=32G
 ```
-
-#### quarTeT
+### 2.5 Mitochondrial genome curation
 ```bash
-# Use quarTeT to find telomeres and centromeres
-# Telominer and Centrominer (repeat for hap2)
-# load Python minimap2 MUMmer trf BLAST gnuplot R
-python3 ./quartet.py TeloExplorer -i hap1_JBAT.renamed.FINAL.fa -c animal -p hap1_renamed
-python3 ./quartet.py CentroMiner -i hap1_JBAT.renamed.FINAL.fa -p hap1_renamed
+# make blast database
+makeblastdb -in genome.fa -dbtype nucl -parse_seqids
+# use genbank Strongylocentrotus purpuratus mtgenome as query  
+blastn -query sc_mito.fa -db genome.fa -out mito_search -outfmt 6
+
+# use samtools to see single hit contig properties
+samtools faidx genome.fa
+grep "contig_name" genome.fa.fai
+ 
+# pull this contig out of the genome fasta (file.list contains the tg identifier) 
+nano file.list
+seqtk subseq genome.fa file.list > mt_contig.fa
+
+# can now use to include one single version in haplotype genome assemblies
+# start by combining haplotypes
+cat hap1.fa hap2.fa > haps.fa
+
+# make new list of contigs removing contig 6 and 4 that are the mito genome
+seqtk subseq haps.fa haps_wo_mito.txt > haps_nomg.fa
+
+# then cat no mg with the mito genome nomg/wo_mg = no mito genome, wmg = with mito genome
+cat haps_nomg.fa mito_gnome.fa > haps_wmg.fa
+
+
+
 ```
 
-#### Manual Curation
+### 2.6 Manual Curation 
 ```bash
 # Trim excessive N's due to introduction during dual scaffold option assembly
 # Use combined haplotypes
@@ -329,7 +326,20 @@ bedtools maskfasta -soft -fi Crod1.0_chr_mt_wrc_hap2.fa.masked -bed h2_mask.bed 
 # also create copy with no MT (no mitochondrial genome) better for running BRAKER
 ```
 
-#### EarlGrey
+
+##  3. Genome annotation
+
+### 3.1 Centromeres and Telomeres
+```bash
+# Use quarTeT to find telomeres and centromeres
+# Telominer and Centrominer (repeat for hap2)
+# load Python minimap2 MUMmer trf BLAST gnuplot R
+python3 ./quartet.py TeloExplorer -i hap1_JBAT.renamed.FINAL.fa -c animal -p hap1_renamed
+python3 ./quartet.py CentroMiner -i hap1_JBAT.renamed.FINAL.fa -p hap1_renamed
+```
+
+### 3.2 Repeats
+
 ```bash
 # Run EarlGrey, complete for both haplotypes
 #define the path to container image and export it to a variable
@@ -347,8 +357,7 @@ cat hap1_-families.fa.strained hap2_-families.fa.strained > haps_-families.fa.st
 cd-hit-est -i haps_families.fa.strained -o est_haps.fa -aS 0.8 -c 0.95 -G 0 -n 10 -M 24000 -T 8
 # use this output for RepeatMasker
 ```
-
-#### RepeatMasker
+RepeatMasker
 ```bash
 # Run RepeatMasker for both haplotypes using the repeat library from EarlGrey
 RepeatMasker -pa 24 -s -a -no_is -xsmall -gff -dir RepeatMasker -lib est_haps.fa  hap*.fa
@@ -357,7 +366,7 @@ RepeatMasker -pa 24 -s -a -no_is -xsmall -gff -dir RepeatMasker -lib est_haps.fa
 # Ran contamination scan, found some remnant adapters, going back to manual curation to mask adapters before moving onto BRAKER
 ```
 
-#### BRAKER and Annotation
+### 3.3 Gene Annotation
 ```bash
 # Need GeneMark license obtained
 # Need to put config file in working directory
@@ -419,7 +428,30 @@ awk '{OFS="\t"; print $1, $2, $3, $4}' file.bed > file_fixed.bed
 awk '{gsub(/ .*/, ""); print $0}' Crod_v1.1_protein.fa > Crod_v1.1_protein_fixed.fa 
 ```
 
-#### Synteny
+
+## 4. Evaluation and analysis
+
+### 4.1 Genome size estimation
+Jellyfish/Genome scope; ModEST
+
+### 4.2 Assembly statistics
+quast.
+
+### 4.4 Assembly completeness
+compleasm
+
+merqury
+
+
+### 4.3 Contamination detection
+
+FCS-GX
+FCS adaptor
+Blobtoolkit
+
+### 4.4 Heteroyzgosity
+
+### 4.5 Synteny
 ```bash
 # Run SVIM-asm to compare haplotypes
 # align first 
