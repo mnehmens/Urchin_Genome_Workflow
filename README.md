@@ -1,6 +1,6 @@
 # *Centrostephanus rodgersii* reference genome assembly
 
-This repository supporting the manuscript:
+This repository supports the manuscript:
 
 **Pseudochromosome-level diploid reference genome assembly of habitat modifier, *Centrostephanus rodgersii*, the long-spined sea urchin.**
 
